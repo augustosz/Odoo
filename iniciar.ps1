@@ -15,31 +15,44 @@ Write-Host "  +--------------------------------------------------+" -ForegroundC
 Write-Host ""
 
 # Verificar Docker engine
-try {
-    $info = docker info 2>$null
-    if ($LASTEXITCODE -ne 0 -or $info -match "ERROR") {
-        Write-Host "  [!] Docker no esta corriendo. Iniciando Docker Desktop..." -ForegroundColor Yellow
-        $dockerExe = "C:\Program Files\Docker\Docker\Docker Desktop.exe"
-        if (Test-Path $dockerExe) { Start-Process $dockerExe }
-        
-        Write-Host "  Esperando Docker (hasta 2 minutos)..." -ForegroundColor Gray
-        $ok = $false
-        for ($i = 1; $i -le 20; $i++) {
-            Start-Sleep -Seconds 6
-            Write-Host "  ... $($i*6) segundos ..." -ForegroundColor DarkGray
-            $test = docker info 2>$null
-            if ($LASTEXITCODE -eq 0 -and $test -notmatch "ERROR") { $ok = $true; break }
-        }
-        if (-not $ok) {
-            Write-Host "  [ERROR] Docker no responde. Abrir Docker Desktop manualmente y reintentar." -ForegroundColor Red
-            Read-Host "`n  Presionar Enter para salir"
-            exit 1
-        }
+function Test-Docker {
+    try {
+        $p = Start-Process "docker" -ArgumentList "info" -Wait -PassThru `
+             -RedirectStandardOutput "$env:TEMP\sv_dinfo.txt" `
+             -RedirectStandardError  "$env:TEMP\sv_derr.txt"
+        return $p.ExitCode -eq 0
+    } catch { return $false }
+}
+
+if (-not (Test-Docker)) {
+    $dockerExe = @(
+        "C:\Program Files\Docker\Docker\Docker Desktop.exe",
+        "$env:LOCALAPPDATA\Docker\Docker Desktop.exe"
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+    if (-not $dockerExe) {
+        Write-Host "  [ERROR] Docker Desktop no esta instalado. Ejecutar INSTALAR.bat primero." -ForegroundColor Red
+        Read-Host "`n  Presionar Enter para salir"
+        exit 1
     }
-} catch {
-    Write-Host "  [ERROR] Docker no encontrado. Ejecutar INSTALAR.bat primero." -ForegroundColor Red
-    Read-Host "`n  Presionar Enter para salir"
-    exit 1
+
+    Write-Host "  [!] Docker no esta corriendo. Iniciando Docker Desktop..." -ForegroundColor Yellow
+    Start-Process $dockerExe
+
+    Write-Host "  Esperando Docker (hasta 3 minutos)..." -ForegroundColor Gray -NoNewline
+    $ok = $false
+    for ($i = 0; $i -lt 36; $i++) {
+        Start-Sleep -Seconds 5
+        Write-Host "." -NoNewline -ForegroundColor DarkGray
+        if (Test-Docker) { $ok = $true; break }
+    }
+    Write-Host ""
+    if (-not $ok) {
+        Write-Host "  [ERROR] Docker no respondio. Abrir Docker Desktop manualmente y reintentar." -ForegroundColor Red
+        Read-Host "`n  Presionar Enter para salir"
+        exit 1
+    }
+    Write-Host "  [OK] Docker engine activo." -ForegroundColor Green
 }
 
 Set-Location $ROOT
@@ -57,11 +70,11 @@ $listo = $false
 for ($i = 1; $i -le 24; $i++) {
     Start-Sleep -Seconds 5
     try {
-        $r = Invoke-WebRequest -Uri "http://localhost:8069/web/health" -UseBasicParsing -TimeoutSec 3
+        $r = Invoke-WebRequest -Uri "http://localhost/web/health" -UseBasicParsing -TimeoutSec 3
         if ($r.StatusCode -eq 200) { $listo = $true; break }
     } catch { }
     try {
-        $r = Invoke-WebRequest -Uri "http://localhost" -UseBasicParsing -TimeoutSec 3
+        $r = Invoke-WebRequest -Uri "http://localhost/web/login" -UseBasicParsing -TimeoutSec 3
         if ($r.StatusCode -lt 500) { $listo = $true; break }
     } catch { }
     if ($i % 4 -eq 0) { Write-Host "  ... $($i*5) segundos ..." -ForegroundColor DarkGray }
